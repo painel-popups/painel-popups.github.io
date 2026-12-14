@@ -14,10 +14,17 @@ export const esquecerChave = () => localStorage.removeItem(GUARDADO);
 const chamar = (rota, chave, op = {}) => fetch(`${API}${rota}`, { ...op, headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${chave}` } })
   .catch(() => { throw new ErroPainel('Sem conexão com o GitHub. Confira a internet e tente de novo.'); });
 
+/** Pedido sem conteúdo: o GitHub responde 422 se a chave pode gravar e 403 se não pode. Nunca grava nada. */
+const podeGravar = async (r, chave) => {
+  const x = await fetch(`https://api.github.com/repos/${dono}/${r}/contents/teste`, { method: 'PUT', body: '{}', headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${chave}` } })
+    .catch(() => { throw new ErroPainel('Sem conexão com o GitHub. Confira a internet e tente de novo.'); });
+  return x.status === 422;
+};
+
 export async function guardarChave(chave) {
-  const r = await chamar('', chave);
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.permissions?.push) throw new ErroPainel('Essa chave não serve. Confira se ela tem acesso de escrita ao repositório das imagens.');
+  if (!await podeGravar(repo, chave)) throw new ErroPainel('Essa chave não serve. Confira se ela tem acesso de escrita ao repositório das imagens.');
+  // Uma chave que abre outros repositórios seria um estrago grande se vazasse deste computador.
+  if (await podeGravar(CONFIG.imagens.repoProibido, chave)) throw new ErroPainel(`Essa chave abre outros repositórios. No GitHub, edite a chave e deixe só o repositório ${repo}.`);
   localStorage.setItem(GUARDADO, chave);
 }
 
