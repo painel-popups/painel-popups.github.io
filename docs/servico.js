@@ -1,10 +1,12 @@
 import { MARCAS, CONHECIDAS, trocarMarcas, lerMarca, validarCasa, textoMarca, NOME_GATILHO_LOGADO, NOME_GATILHO_PIX, NOME_VARIAVEL_CASA, PREFIXO_GUARDA } from './marcas.js';
 import { caminho } from './gtm.js';
-import { validar, gerarHtml, nomeDaTag, lerTag, HTML_TAG_PIX, NOME_TAG_PIX } from './gerador.js';
+import { validar, gerarHtml, nomeDaTag, lerTag, instante, HTML_TAG_PIX, NOME_TAG_PIX } from './gerador.js';
 import { ErroPainel } from './erro.js';
 
 const RASCUNHO = 'Painel de Popups (automático) ';
 const ABANDONADO_MS = 15 * 60_000; // rascunho mais novo pode ser de outra pessoa publicando agora
+// Popup que terminou há mais que isso sai do GTM na próxima publicação daquela casa (não enche o contêiner).
+export const LIMPAR_APOS_MS = 7 * 24 * 3600_000;
 const CACHE_MS = 60_000;
 const SO_LEITURA = ['path', 'accountId', 'containerId', 'workspaceId', 'fingerprint', 'tagManagerUrl'];
 const NAO_CASA = 'painel_nao_casa'; // contêineres conferidos que não são casa: não precisa reler por 1 dia
@@ -162,6 +164,22 @@ export class Servico {
     return { popups: [...popups.values()].sort((a, b) => b.inicio.localeCompare(a.inicio)), falhas, semAcesso };
   }
 
+  /** Relógio (os testes trocam). */
+  agora = () => Date.now();
+
+  /** Apaga, no mesmo rascunho, os popups que terminaram há mais de LIMPAR_APOS_MS. Não mexe em `exceto`. */
+  async #limparVencidos(versao, rascunho, exceto) {
+    const limite = this.agora() - LIMPAR_APOS_MS;
+    const vencidas = (versao.tag ?? []).filter((t) => {
+      const p = lerTag(t);
+      return p && p.id !== exceto && instante(p.fim) < limite;
+    });
+    if (!vencidas.length) return;
+    this.aoAndar?.(vencidas.length === 1 ? 'Tirando 1 popup encerrado do Tag Manager…' : `Tirando ${vencidas.length} popups encerrados do Tag Manager…`);
+    for (const t of vencidas) await this.#gtm.apagarTag(rascunho, t.tagId);
+    this.aoLimpar?.(vencidas.map((t) => t.name));
+  }
+
   publicar(chave, bruto) {
     const marca = Servico.marca(chave);
     const { campanha, erros } = validar(bruto);
@@ -186,6 +204,7 @@ export class Servico {
         if (!pix) await this.#gtm.criarTag(rascunho, nova);
         else if (pix.paused) await this.#gtm.atualizarTag(rascunho, pix.tagId, nova);
       }
+      await this.#limparVencidos(versao, rascunho, campanha.id);
     });
   }
 
@@ -196,10 +215,13 @@ export class Servico {
     return this.#alterar(marca, `Painel: ${verbo} popup ${String(id).slice(0, 8)}`, async (versao, rascunho) => {
       const tag = versao.tag?.find((t) => lerTag(t)?.id === id);
       if (!tag) return acao === 'excluir' ? false : Promise.reject(new ErroPainel('Este popup não está mais neste site. Atualize a lista.'));
-      if (acao === 'excluir') return void await this.#gtm.apagarTag(rascunho, tag.tagId);
-      if ((tag.paused === true) === (acao === 'pausar')) return false;
-      const limpa = Object.fromEntries(Object.entries(tag).filter(([k]) => !SO_LEITURA.includes(k)));
-      await this.#gtm.atualizarTag(rascunho, tag.tagId, { ...limpa, paused: acao === 'pausar' });
+      if (acao === 'excluir') await this.#gtm.apagarTag(rascunho, tag.tagId);
+      else {
+        if ((tag.paused === true) === (acao === 'pausar')) return false;
+        const limpa = Object.fromEntries(Object.entries(tag).filter(([k]) => !SO_LEITURA.includes(k)));
+        await this.#gtm.atualizarTag(rascunho, tag.tagId, { ...limpa, paused: acao === 'pausar' });
+      }
+      await this.#limparVencidos(versao, rascunho, id);
     });
   }
 

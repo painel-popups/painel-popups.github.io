@@ -103,3 +103,36 @@ test('conta em que etapa a publicação está', async () => {
   await s.publicar('bo', base());
   assert.deepEqual(etapas, ['Lendo o que está no ar…', 'Abrindo um rascunho no Tag Manager…', 'Gravando…', 'Criando a versão…', 'Publicando…']);
 });
+
+test('publicar tira do GTM os popups que terminaram há mais de 7 dias, e só eles', async () => {
+  const { g, s } = novo();
+  const velho = base({ id: 'velho001', nome: 'Velho' });
+  const recente = base({ id: 'recent01', nome: 'Recente', fim: velho.fim.replace(/T.*/, 'T23:58') });
+  await s.publicar('bo', velho); await s.publicar('bo', recente);
+  const fimVelho = new Date(`${velho.fim}:00-03:00`).getTime();
+  const etapas = []; s.aoAndar = (t) => etapas.push(t);
+  let limpos; s.aoLimpar = (n) => { limpos = n; };
+
+  // 6 dias depois do fim: ainda não limpa.
+  s.agora = () => fimVelho + 6 * 864e5;
+  await s.publicar('bo', base({ id: 'novo0001', nome: 'Novo', fim: '2099-12-31T23:59' }));
+  assert.equal((await s.listar()).popups.length, 3);
+
+  // 8 dias depois: sai o velho e o recente (fim no mesmo dia), fica o que acabou de ser publicado.
+  s.agora = () => fimVelho + 8 * 864e5;
+  await s.publicar('bo', base({ id: 'novo0002', nome: 'Outro' }));
+  const ids = (await s.listar()).popups.map((p) => p.id).sort();
+  assert.deepEqual(ids, ['novo0001', 'novo0002']);
+  assert.equal(limpos.length, 2);
+  assert.ok(etapas.includes('Tirando 2 popups encerrados do Tag Manager…'));
+  assert.ok((await g.versaoNoAr(MARCAS.bo)).tag.some((t) => t.name.startsWith('GUARDA')), 'não mexe nas outras tags');
+});
+
+test('excluir um popup vencido não tenta apagar ele duas vezes', async () => {
+  const { s } = novo();
+  const velho = base({ id: 'velho002' });
+  await s.publicar('bo', velho);
+  s.agora = () => new Date(`${velho.fim}:00-03:00`).getTime() + 30 * 864e5;
+  await s.acao('bo', 'velho002', 'excluir');
+  assert.equal((await s.listar()).popups.length, 0);
+});

@@ -16,6 +16,7 @@ const servico = new Servico(gtm);
 // Registros: só fora da demonstração. O e-mail de quem fez vem do acesso Google, no servidor.
 if (!demo) {
   iniciarRegistro(() => (google_.conectado ? google_.token : null));
+  servico.aoLimpar = (nomes) => registrar('limpeza', { ok: true, mensagem: `${nomes.length} popup(s) encerrado(s) tirado(s) do GTM`, dados: { nomes } });
   gtm.aoChamar = ({ metodo, rota, status, ms, erro }) => registrar('gtm', { ok: status > 0 && status < 400, duracao_ms: ms, mensagem: `${metodo} ${rota}`, detalhe: erro, dados: { status } });
 }
 /** Erro para os registros: mensagem que a pessoa viu + detalhe técnico. */
@@ -233,6 +234,7 @@ function linha(p) {
     arte ? h('img', { class: 'mini', src: verImagem(arte), alt: '', onerror: (e) => e.target.replaceWith(mini) }) : mini,
     h('div', {}, h('span', { class: `st ${cls}` }, st), h('h2', {}, p.nome),
       h('p', { class: 'quando' }, `De ${porExtenso(p.inicio)} até ${porExtenso(p.fim)}`),
+      acabou ? h('p', { class: 'quando' }, `Some do Tag Manager e desta lista 7 dias depois do fim. Para repetir, use "Usar de novo" antes disso.`) : null,
       h('div', { class: 'bolas' }, sites.map(([k, s]) => bola(k, `p ${s.pausado ? 'off' : ''}`)))),
     h('div', { class: 'acoes' },
       botao('Editar', () => telaEditor(p), 'lk'), botao('Usar de novo', () => telaEditor(p, true), 'lk'),
