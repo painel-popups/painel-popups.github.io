@@ -504,4 +504,9 @@ function pedirChave() {
 }
 
 // O GitHub Pages não deixa proibir que outro site embuta o painel; então ele se recusa a abrir embutido.
-if (window.top === window.self) { if (demo) telaLista(); else telaLogin(); }
+if (window.top === window.self) {
+  if (demo) telaLista(true);
+  // Recarregou com acesso ainda válido: entra direto. A biblioteca já carrega para renovar o acesso sem bloqueio.
+  else if (google_.conectado) { google_.carregar().catch(() => {}); telaLista(true); }
+  else telaLogin();
+}
