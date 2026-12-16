@@ -68,10 +68,25 @@ function duracao(ini, fim) {
 let popups = [];
 let saindo = null; // função que pergunta antes de abandonar um formulário alterado
 
+let aba = 'popups'; // seção do topo marcada como atual
+/** Lista falsa piscando enquanto carrega (o texto é para leitor de tela). */
+const esqueleto = (texto, n = 3, casas = false) => h('div', { role: 'status' }, h('span', { class: 'so-leitor' }, texto),
+  h('ul', { class: `lista esq${casas ? ' casas' : ''}`, 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('li', {}, h('i', { class: casas ? 'r' : 'm' }), h('div', {}, h('i', { class: 'l1' }), h('i', { class: 'l2' })), h('i', { class: 'l3' })))));
+const logo = () => h('span', { class: 'logo', 'aria-hidden': 'true' }, h('span', {}));
+/** Cabeçalho de página: título, frase de apoio e ações à direita. */
+const cabeca = (titulo, apoio, ...acoes) => h('div', { class: 'cabeca' },
+  h('div', {}, h('h1', {}, titulo), apoio ? h('p', { class: 'apoio' }, apoio) : null),
+  acoes.length ? h('div', { class: 'bolas' }, ...acoes) : null);
+
 function moldura(...conteudo) {
+  const ir = (destino, fn) => async () => { if (saindo?.() && !await perguntarSaida()) return; fn(); };
+  const item = (k, rotulo, fn) => h('a', { href: '#', class: 'nav', 'aria-current': aba === k ? 'page' : null, onclick: (x) => { x.preventDefault(); ir(k, fn)(); } }, rotulo);
   app.replaceChildren(
-    h('header', { class: 'topo' }, h('strong', {}, 'Painel de Popups'), demo ? null : botao('Sair', async () => { if (saindo?.() && !await perguntarSaida()) return; registrar('saiu'); google_.sair(); telaLogin(); }, '')),
-    demo ? h('div', { class: 'demo' }, 'Demonstração: pode testar à vontade, nada vai para os sites.') : '',
+    h('header', { class: 'topo' },
+      h('div', { class: 'marca' }, logo(), h('strong', {}, 'Painel de Popups')),
+      h('nav', { 'aria-label': 'Seções' }, item('popups', 'Popups', () => telaLista()), item('casas', 'Casas', () => telaCasas())),
+      demo ? h('span', { class: 'selo' }, 'Demonstração') : botao('Sair', async () => { if (saindo?.() && !await perguntarSaida()) return; registrar('saiu'); google_.sair(); telaLogin(); }, 'bt leve mini-bt')),
+    demo ? h('div', { class: 'demo' }, 'Modo demonstração: pode testar à vontade, nada vai para os sites.') : '',
     h('main', {}, ...conteudo));
   scrollTo(0, 0);
 }
@@ -85,8 +100,11 @@ function telaLogin(aviso = '') {
     try { await google_.entrar(); registrar('entrou', { ok: true, duracao_ms: Date.now() - t0 }); enviarAgora(); telaLista(true); }
     catch (e) { registrar('entrou', { ...comoErro(e), duracao_ms: Date.now() - t0 }); msg.textContent = explicar(e); b.disabled = false; }
   });
-  app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'bolas' }, sites().map((k) => bola(k))), h('h1', {}, 'Painel de Popups'),
-    h('p', { class: 'dica' }, 'Use a conta Google que tem acesso ao Tag Manager dos sites. Na janela do Google, marque todas as permissões.'), b, msg));
+  app.replaceChildren(h('div', { class: 'entrada' }, h('div', { class: 'login' }, logo(), h('h1', {}, 'Painel de Popups'),
+    h('p', { class: 'apoio' }, 'Crie e publique popups em todas as casas, sem mexer no Tag Manager.'),
+    b, msg,
+    h('p', { class: 'dica' }, 'Use a conta Google que tem acesso ao Tag Manager dos sites e marque todas as permissões.'),
+    h('div', { class: 'bolas' }, sites().map((k) => bola(k, 'p'))))));
   google_.carregar().catch((e) => { msg.textContent = explicar(e); });
 }
 
@@ -97,9 +115,9 @@ const conteinerDe = (m) => ({ accountId: m.conta, containerId: m.container, publ
 
 async function telaCasas(completo = false) {
   saindo = null;
-  const corpo = h('div', {}, h('p', {}, completo ? 'Procurando casas no Tag Manager. Pode levar até 1 minuto…' : 'Buscando as casas…'));
-  moldura(h('div', { class: 'cabeca' }, h('h1', {}, 'Casas'),
-    h('div', { class: 'bolas' }, botao('Procurar de novo', () => telaCasas(true), 'bt leve'), botao('Voltar para os popups', () => telaLista(), 'bt leve'))), corpo);
+  const corpo = h('div', {}, completo ? h('p', { class: 'nota' }, 'Procurando casas no Tag Manager. Pode levar até 1 minuto…') : null, esqueleto('Buscando as casas…', 4, true));
+  aba = 'casas';
+  moldura(cabeca('Casas', 'Os sites onde o painel publica. Cada casa é um contêiner do Tag Manager.', botao('Procurar de novo', () => telaCasas(true), 'bt leve')), corpo);
   let d;
   const t0 = Date.now();
   try { d = await servico.descobrir({ completo }); registrar('casas', { ok: !d.falhou, duracao_ms: Date.now() - t0, dados: { completo, casas: Object.keys(MARCAS), semAcesso: d.semAcesso, outros: d.outros.map((c) => c.publicId) } }); } catch (e) {
@@ -133,7 +151,8 @@ function confirmarRemocao(k) {
 async function telaCasa(c, atual = null) {
   saindo = null;
   const corpo = h('div', {}, h('p', {}, 'Conferindo o Tag Manager deste site…'));
-  moldura(h('div', { class: 'cabeca' }, h('h1', {}, atual ? `Ajustar ${atual.nome}` : 'Adicionar casa'), botao('Voltar para as casas', () => telaCasas(), 'bt leve')), corpo);
+  aba = 'casas';
+  moldura(h('button', { type: 'button', class: 'voltar', onclick: () => telaCasas() }, '← Casas'), cabeca(atual ? `Ajustar ${atual.nome}` : 'Adicionar casa', `${c.publicId} · ${c.name}`), corpo);
   let conf;
   try { conf = await servico.conferir(c); } catch (e) { if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; } corpo.replaceChildren(h('p', { class: 'alerta' }, explicar(e))); return; }
 
@@ -210,9 +229,9 @@ function situacao(p) {
 
 async function telaLista(novo = false) {
   saindo = null;
-  const corpo = h('div', {}, h('p', {}, 'Buscando os popups…'));
-  moldura(h('div', { class: 'cabeca' }, h('h1', {}, 'Seus popups'),
-    h('div', { class: 'bolas' }, botao('Casas', () => telaCasas(), 'bt leve'), botao('Atualizar lista', () => telaLista(true), 'bt leve'), botao('Criar popup', () => telaEditor()))), corpo);
+  const corpo = h('div', {}, esqueleto('Buscando os popups…'));
+  aba = 'popups';
+  moldura(cabeca('Popups', 'Tudo o que está no ar, agendado ou encerrado em todas as casas.', botao('Atualizar', () => telaLista(true), 'bt leve'), botao('+ Criar popup', () => telaEditor())), corpo);
   let r; const t0 = Date.now();
   r = await servico.listar({ novo });
   registrar('lista', { ok: !r.falhas.length, duracao_ms: Date.now() - t0, mensagem: r.falhas.map((f) => `${f.marca ?? ''}: ${f.mensagem}`).join(' | ') || undefined, dados: { popups: r.popups.length, semAcesso: r.semAcesso, casas: Object.keys(MARCAS) } });
@@ -474,8 +493,10 @@ function telaEditor(p, copia = false) {
   saindo = () => mudou;
 
   desenharImagens(); desenharLinks();
+  aba = 'popups';
   moldura(
-    h('div', { class: 'cabeca' }, h('h1', {}, editando ? 'Editar popup' : 'Criar popup'), botao('Voltar para a lista', voltar, 'bt leve')),
+    h('button', { type: 'button', class: 'voltar', onclick: voltar }, '← Popups'),
+    cabeca(editando ? 'Editar popup' : 'Criar popup', editando ? e.nome : 'Preencha as seções. A prévia ao lado mostra como fica no celular.'),
     h('div', { class: 'editor' },
       h('form', { onsubmit: (x) => x.preventDefault() },
         h('section', { class: 'secao' }, h('h2', {}, 'Em quais sites vai aparecer?'), campo('sites', null, sites_),
