@@ -42,13 +42,26 @@ export async function enviarImagem(dataUrl, demo) {
   return url;
 }
 
-/** Só publica depois que a imagem estiver mesmo no ar para os jogadores. */
-export async function esperarNoAr(url) {
+/**
+ * Só publica depois que a imagem estiver mesmo no ar para os jogadores.
+ * 404 = o GitHub ainda está publicando: espera. Pedido recusado (bloqueio do navegador ou sem internet)
+ * não melhora esperando: depois de poucas tentativas, para e diz o que houve.
+ */
+export async function esperarNoAr(url, { pausa = 5000, tentativas = 40, recusasMax = 3 } = {}) {
   if (!locais.has(url) || url.startsWith('https://demonstracao.invalid/')) return;
-  for (let i = 0; i < 40; i++) {
-    const r = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null);
+  let recusas = 0, ultimo = null;
+  for (let i = 0; i < tentativas; i++) {
+    let r = null;
+    try { r = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' }); } catch (e) { ultimo = e; }
     if (r?.ok) return;
-    await esperar(5000);
+    if (r) { recusas = 0; ultimo = r.status; } else if (++recusas >= recusasMax) {
+      console.error('Conferência da imagem recusada', url, ultimo);
+      throw new ErroPainel(navigator.onLine === false
+        ? 'Sem internet. Confira a conexão e tente de novo.'
+        : 'O navegador não deixou o painel conferir a imagem. Avise o suporte do painel.', { detalhe: String(ultimo) });
+    }
+    await esperar(pausa);
   }
-  throw new ErroPainel('A imagem ainda não entrou no ar. Espere um minuto e tente de novo.');
+  console.error('Imagem não entrou no ar', url, ultimo);
+  throw new ErroPainel('A imagem ainda não entrou no ar. Espere um minuto e tente de novo.', { detalhe: String(ultimo) });
 }
