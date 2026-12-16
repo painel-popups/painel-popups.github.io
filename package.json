@@ -6,6 +6,7 @@
   "description": "Painel para publicar popups nos sites pelo Google Tag Manager",
   "scripts": {
     "start": "python3 -m http.server 4300 --bind 127.0.0.1 --directory docs",
-    "test": "node --test testes/*.test.js"
+    "test": "node --test testes/*.test.js",
+    "carimbar": "node ferramentas/carimbar.mjs"
   }
 }

@@ -36,3 +36,15 @@ Enquanto `clienteGoogle` estiver vazio em `docs/config.js`, o painel abre em **d
 
     npm start    # http://localhost:4300
     npm test
+
+## Antes de publicar uma mudança no painel
+
+Rode `npm run carimbar` e depois `npm test`. O carimbo muda o endereço de todos os arquivos
+(`app.js?v=...`) para o navegador não misturar arquivo novo com antigo guardado. Se esquecer, o teste avisa.
+
+## Registros (o que cada pessoa faz e o que deu errado)
+
+Vão para a planilha Google "Painel de Popups – Registros" (aba `registros`), pelo Apps Script dela
+(código em `registros/Codigo.gs`; o endereço `/exec` fica em `registro` no `docs/config.js`).
+Ao mudar o `Codigo.gs`: cole no editor do script e use Implantar → Gerenciar implantações → editar → Nova versão
+(assim o endereço continua o mesmo).

@@ -9,6 +9,8 @@ import { CONFIG } from './config.js';
 const FILA = 'painel_registro_fila';
 const LOTE = 50, MAX_FILA = 300;
 const sessao = Math.random().toString(36).slice(2, 10);
+// Versão do painel que a pessoa está usando: o carimbo (?v=) que o index.html põe nos arquivos.
+const versao = (() => { try { return new URL(import.meta.url).searchParams.get('v') ?? 'local'; } catch { return ''; } })();
 const navegador = (() => { try { return navigator.userAgent.slice(0, 200); } catch { return ''; } })();
 
 let fila = (() => { try { return JSON.parse(sessionStorage.getItem(FILA) ?? '[]'); } catch { return []; } })();
@@ -39,7 +41,7 @@ async function enviar(saindo = false) {
     // text/plain e sem cabeçalho próprio: o Apps Script não responde à consulta prévia (CORS) do navegador.
     const r = await fetch(CONFIG.registro, {
       method: 'POST', keepalive: saindo, headers: { 'content-type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token, sessao, versao: CONFIG.versao, navegador, eventos: lote }),
+      body: JSON.stringify({ token, sessao, versao, navegador, eventos: lote }),
     });
     const j = await r.json().catch(() => null);
     // Gravou, ou foi recusado por conteúdo/acesso (repetir não adianta): tira da fila.
