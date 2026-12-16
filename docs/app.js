@@ -1,4 +1,4 @@
-import { MARCAS } from './marcas.js';
+import { MARCAS, CONHECIDAS, CORES_CASA } from './marcas.js';
 import { validar, gerarJs, instante, FREQUENCIAS, CORES_BOTAO } from './gerador.js';
 import { CONFIG } from './config.js';
 import { Google } from './google.js';
@@ -14,7 +14,7 @@ const servico = new Servico(demo ? new GtmDemo({ atraso: 150 }) : new Gtm(google
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'); const caixa = $('#caixa');
-const SITES = Object.keys(MARCAS);
+const sites = () => Object.keys(MARCAS);
 
 /** Cria elementos. Texto sempre entra como texto, nunca como HTML. */
 function h(tag, atr = {}, ...filhos) {
@@ -28,7 +28,8 @@ function h(tag, atr = {}, ...filhos) {
   e.append(...filhos.flat().filter((f) => f !== null && f !== undefined && f !== false));
   return e;
 }
-const bola = (k, cls = '') => h('span', { class: `bola ${cls}`, style: `--cor:${MARCAS[k].cor}`, title: MARCAS[k].nome, role: 'img', 'aria-label': MARCAS[k].nome }, h('span', { 'aria-hidden': 'true' }, MARCAS[k].sigla));
+const bolaDe = (m, cls = '') => h('span', { class: `bola ${cls}`, style: `--cor:${m.cor}`, title: m.nome, role: 'img', 'aria-label': m.nome }, h('span', { 'aria-hidden': 'true' }, m.sigla));
+const bola = (k, cls = '') => bolaDe(MARCAS[k], cls);
 const botao = (txt, fn, cls = 'bt') => h('button', { type: 'button', class: cls, onclick: fn }, txt);
 
 /** Mensagem para a pessoa; o detalhe técnico vai para o console. */
@@ -72,9 +73,115 @@ function telaLogin(aviso = '') {
     msg.textContent = ''; b.disabled = true;
     try { await google_.entrar(); telaLista(true); } catch (e) { msg.textContent = explicar(e); b.disabled = false; }
   });
-  app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'bolas' }, SITES.map((k) => bola(k))), h('h1', {}, 'Painel de Popups'),
+  app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'bolas' }, sites().map((k) => bola(k))), h('h1', {}, 'Painel de Popups'),
     h('p', { class: 'dica' }, 'Use a conta Google que tem acesso ao Tag Manager dos sites. Na janela do Google, marque todas as permissões.'), b, msg));
   google_.carregar().catch((e) => { msg.textContent = explicar(e); });
+}
+
+
+// ---------------------------------------------------------------- casas
+const semAcesso = (nomes) => h('p', { class: 'nota' }, `Sem acesso no Tag Manager: ${new Intl.ListFormat('pt-BR').format(nomes)}. Para ver e publicar nessas casas, peça a um administrador da conta que dê a você a permissão "Publicação" no contêiner.`);
+const conteinerDe = (m) => ({ accountId: m.conta, containerId: m.container, publicId: m.gtm, name: m.nome, domainName: m.dominios });
+
+async function telaCasas(completo = false) {
+  saindo = null;
+  const corpo = h('div', {}, h('p', {}, completo ? 'Procurando casas no Tag Manager. Pode levar até 1 minuto…' : 'Buscando as casas…'));
+  moldura(h('div', { class: 'cabeca' }, h('h1', {}, 'Casas'),
+    h('div', { class: 'bolas' }, botao('Procurar de novo', () => telaCasas(true), 'bt leve'), botao('Voltar para os popups', () => telaLista(), 'bt leve'))), corpo);
+  let d;
+  try { d = await servico.descobrir({ completo }); } catch (e) { if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; } corpo.replaceChildren(h('p', { class: 'alerta' }, explicar(e))); return; }
+  const casa = ([k, m]) => h('li', {}, bola(k), h('div', {}, h('h2', {}, m.nome), h('p', { class: 'quando' }, `${m.gtm} · ${m.dominios.join(', ')}`)),
+    h('div', { class: 'acoes' }, botao('Ajustar', () => telaCasa(conteinerDe(m), m), 'lk'), m.marcada && !CONHECIDAS[k] ? botao('Remover', () => confirmarRemocao(k), 'lk perigo') : null));
+  const outro = (c) => h('li', {}, h('span', { class: 'bola vazia', 'aria-hidden': 'true' }, h('span', {}, '+')),
+    h('div', {}, h('h2', {}, c.name), h('p', { class: 'quando' }, [c.publicId, ...(c.domainName ?? [])].join(' · '))),
+    h('div', { class: 'acoes' }, botao('Adicionar', () => telaCasa(c), 'lk')));
+  corpo.replaceChildren(
+    d.falhou ? h('p', { class: 'alerta' }, 'Não deu para consultar o Tag Manager agora. Mostrando só as casas de sempre.') : '',
+    h('ul', { class: 'lista casas' }, Object.entries(MARCAS).map(casa)),
+    d.semAcesso.length ? semAcesso(d.semAcesso) : '',
+    h('h2', { class: 'sub' }, 'Adicionar casa'),
+    h('p', { class: 'dica' }, 'Sites do seu Tag Manager que ainda não estão no painel. Só aparecem os que a sua conta consegue ver.'),
+    d.outros.length ? h('ul', { class: 'lista casas' }, d.outros.map(outro))
+      : h('div', { class: 'vazio' }, h('p', {}, 'Nenhum outro site apareceu. Se você acabou de ganhar acesso a um site no Tag Manager, clique em "Procurar de novo".')));
+}
+
+function confirmarRemocao(k) {
+  const m = MARCAS[k];
+  abrirCaixa(h('h2', {}, `Remover ${m.nome} do painel?`), h('p', {}, 'A casa some do painel. Os popups que já estão no ar nela continuam até a data de fim, mas não dá mais para editar por aqui.'),
+    h('div', { class: 'pe' }, botao('Cancelar', () => caixa.close(), 'bt leve'), botao('Remover', async (x) => {
+      x.target.disabled = true;
+      try { if (!demo) await google_.garantir(); await servico.removerCasa(k); caixa.close(); avisar(`${m.nome} saiu do painel.`); telaCasas(); }
+      catch (e) { caixa.close(); avisar(explicar(e)); }
+    }, 'bt perigo')));
+}
+
+/** Adicionar (atual vazio) ou ajustar uma casa. */
+async function telaCasa(c, atual = null) {
+  saindo = null;
+  const corpo = h('div', {}, h('p', {}, 'Conferindo o Tag Manager deste site…'));
+  moldura(h('div', { class: 'cabeca' }, h('h1', {}, atual ? `Ajustar ${atual.nome}` : 'Adicionar casa'), botao('Voltar para as casas', () => telaCasas(), 'bt leve')), corpo);
+  let conf;
+  try { conf = await servico.conferir(c); } catch (e) { if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; } corpo.replaceChildren(h('p', { class: 'alerta' }, explicar(e))); return; }
+
+  const usadas = new Set(Object.values(MARCAS).filter((m) => m.container !== c.containerId).map((m) => m.cor.toUpperCase()));
+  /** "casa nova.bet" → "CN"; "bingo" → "BI". */
+  const sigla = (t) => { const p = t.replace(/\.[a-z]{2,}$/i, '').match(/[a-z0-9]+/gi) ?? ['?']; return (p.length > 1 ? p.map((x) => x[0]).join('') : p[0]).slice(0, 2).toUpperCase(); };
+  const v = {
+    nome: atual?.nome ?? conf.marca?.nome ?? c.name,
+    sigla: atual?.sigla ?? conf.marca?.sigla ?? sigla(c.name),
+    cor: atual?.cor ?? conf.marca?.cor ?? CORES_CASA.find((x) => !usadas.has(x)) ?? CORES_CASA[0],
+    dominios: (atual?.dominios?.length ? atual.dominios : conf.marca?.dominios ?? conf.dominios).join(', '),
+    logado: atual?.logado || conf.marca?.logado || conf.logado,
+    pix: atual ? (atual.pix ?? conf.pix) : conf.marca?.pix ?? conf.pix,
+  };
+  const msgs = {};
+  const linha_ = (chave, rotulo, controle, dica) => { msgs[chave] = h('p', { class: 'msg', hidden: true }); return h('div', { class: 'campo' }, h('label', { class: 'rot', for: `k-${chave}` }, rotulo), controle, dica ? h('p', { class: 'dica' }, dica) : null, msgs[chave]); };
+  const texto = (chave, max) => h('input', { type: 'text', id: `k-${chave}`, maxlength: max, value: v[chave], oninput: (x) => { v[chave] = x.target.value; pintar(); } });
+  const lista = (chave, vazio) => { const sel = h('select', { id: `k-${chave}`, onchange: () => { v[chave] = sel.value; pintar(); } },
+    vazio ? h('option', { value: '' }, vazio) : h('option', { value: '', disabled: true }, 'Escolha…'), conf.gatilhos.map((g) => h('option', { value: g }, g)));
+    sel.value = v[chave] ?? ''; return sel; };
+  const cores = h('div', { class: 'cores casa' }, CORES_CASA.map((cor) => h('label', { style: `background:${cor}`, title: usadas.has(cor) ? 'Já usada por outra casa' : cor },
+    h('input', { type: 'radio', name: 'corcasa', 'aria-label': cor, checked: v.cor === cor, onchange: () => { v.cor = cor; pintar(); } }))));
+  const amostra = h('div', { class: 'amostra' });
+  const itens = h('ul', { class: 'confere' });
+  const item = (ok, txt, obs) => h('li', { class: ok ? 'ok' : 'falta' }, h('b', {}, ok ? '✓ ' : '! '), txt, obs ? h('small', {}, obs) : null);
+  const geral = h('p', { class: 'msg', role: 'alert' });
+  const salvar = botao(atual?.marcada || conf.marca ? 'Salvar casa' : 'Adicionar casa', async () => {
+    for (const m of Object.values(msgs)) m.hidden = true;
+    geral.textContent = ''; salvar.disabled = true; salvar.textContent = 'Publicando no Tag Manager…';
+    try {
+      if (!demo) await google_.garantir();
+      await servico.salvarCasa(c, { ...v, dominios: v.dominios.split(/[\s,;]+/) });
+      avisar(`${v.nome} está no painel.`); telaCasas();
+    } catch (e) {
+      if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; }
+      for (const [k, m] of Object.entries(e.campos ?? {})) if (msgs[k]) { msgs[k].textContent = m; msgs[k].hidden = false; }
+      geral.textContent = explicar(e); salvar.disabled = false; salvar.textContent = 'Tentar de novo';
+    }
+  });
+  function pintar() {
+    amostra.replaceChildren(bolaDe({ nome: v.nome || c.name, sigla: (v.sigla || '?').toUpperCase().slice(0, 3), cor: v.cor }), h('b', {}, v.nome || c.name));
+    itens.replaceChildren(
+      item(!!v.logado, 'Acionador de jogador logado', v.logado ? `Os popups disparam em "${v.logado}".` : 'Sem ele não dá para publicar. Peça ao técnico do site para criar um acionador que dispare quando o jogador está logado.'),
+      item(!!v.pix, 'Acionador de PIX gerado (opcional)', v.pix ? 'A opção "Parar de mostrar para quem já gerou um PIX" funciona.' : 'Sem ele, a opção "Parar de mostrar para quem já gerou um PIX" não pode ser usada nesta casa.'),
+      item(conf.guarda, 'Guarda de popups (opcional)', conf.guarda ? 'A opção "Mostrar antes dos outros popups" funciona.' : 'Sem o guarda, os popups do painel podem aparecer junto com outros popups do site.'));
+  }
+  pintar();
+  corpo.replaceChildren(h('div', { class: 'editor' },
+    h('form', { onsubmit: (x) => x.preventDefault() },
+      h('section', { class: 'secao' }, h('h2', {}, 'Como aparece no painel'),
+        h('p', { class: 'dica' }, `${c.publicId} · contêiner "${c.name}"`),
+        linha_('nome', 'Nome da casa', texto('nome', 40)),
+        linha_('sigla', 'Sigla (vai dentro da bola)', texto('sigla', 3), 'De 1 a 3 letras.'),
+        h('div', { class: 'campo' }, h('span', { class: 'rot' }, 'Cor'), cores, msgs.cor = h('p', { class: 'msg', hidden: true }))),
+      h('section', { class: 'secao' }, h('h2', {}, 'Site'),
+        linha_('dominios', 'Endereços do site', texto('dominios', 300), 'Separe com vírgula, por exemplo: casa.com, casa.bet. Serve para avisar quando alguém coloca o link de uma casa no popup de outra.')),
+      h('section', { class: 'secao' }, h('h2', {}, 'Acionadores no Tag Manager'),
+        linha_('logado', 'Quando o popup pode aparecer', lista('logado'), 'O acionador que dispara quando o jogador está logado.'),
+        linha_('pix', 'Quando o jogador gera um PIX', lista('pix', 'Esta casa não tem (desliga essa opção)'))),
+      h('div', { class: 'barra' }, geral, salvar)),
+    h('aside', { class: 'lado' }, h('div', { class: 'secao redonda' }, h('h2', {}, 'Prévia'), amostra, h('h2', { class: 'sub' }, 'O que a casa precisa'), itens,
+      h('p', { class: 'dica' }, 'Salvar publica no Tag Manager só uma marca invisível para os jogadores. Nada muda no site.')))));
 }
 
 // ---------------------------------------------------------------- lista
@@ -89,13 +196,14 @@ async function telaLista(novo = false) {
   saindo = null;
   const corpo = h('div', {}, h('p', {}, 'Buscando os popups…'));
   moldura(h('div', { class: 'cabeca' }, h('h1', {}, 'Seus popups'),
-    h('div', { class: 'bolas' }, botao('Atualizar lista', () => telaLista(true), 'bt leve'), botao('Criar popup', () => telaEditor()))), corpo);
+    h('div', { class: 'bolas' }, botao('Casas', () => telaCasas(), 'bt leve'), botao('Atualizar lista', () => telaLista(true), 'bt leve'), botao('Criar popup', () => telaEditor()))), corpo);
   let r;
   r = await servico.listar({ novo });
   if (r.falhas.some((f) => f.sessao)) { telaLogin('Sua entrada venceu. Entre de novo.'); return; }
   popups = r.popups;
   corpo.replaceChildren(
-    ...r.falhas.map((f) => h('p', { class: 'alerta' }, `${MARCAS[f.marca].nome}: ${f.mensagem}`)),
+    ...r.falhas.map((f) => h('p', { class: 'alerta' }, f.marca && MARCAS[f.marca] ? `${MARCAS[f.marca].nome}: ${f.mensagem}` : f.mensagem)),
+    r.semAcesso?.length ? semAcesso(r.semAcesso) : '',
     popups.length ? h('ul', { class: 'lista' }, popups.map(linha))
       : r.falhas.length ? '' : h('div', { class: 'vazio' }, h('h2', {}, 'Nenhum popup por aqui ainda'), h('p', {}, 'Crie o primeiro: escolha os sites, envie a imagem, escreva o texto e diga o dia em que começa e termina.'), botao('Criar popup', () => telaEditor())));
 }
@@ -163,7 +271,7 @@ const novoId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => '
 function estadoInicial(p, copia) {
   const vazio = { id: novoId(), rev: 1, nome: '', titulo: '', corpo: '', botao: '', cor: 'verde', rodape: '', inicio: `${diaLocal()}T00:00`, fim: `${diaLocal()}T23:59`, freq: 'dia', contador: false, pararPix: false, primeiro: false, marcados: [], artes: {}, links: {}, arteUnica: true, linkUnico: true, antes: [], rever: false };
   if (!p) return vazio;
-  const ks = Object.keys(p.sites); const pega = (c) => Object.fromEntries(ks.map((k) => [k, p.sites[k][c]]));
+  const ks = Object.keys(p.sites).filter((k) => MARCAS[k]); const pega = (c) => Object.fromEntries(ks.map((k) => [k, p.sites[k][c]]));
   const artes = pega('arte'); const links = pega('link');
   const igual = (o) => new Set(Object.values(o)).size <= 1;
   const e = { ...vazio, ...p, marcados: ks, artes: { ...artes, todos: artes[ks[0]] }, links: { ...links, todos: links[ks[0]] }, arteUnica: igual(artes), linkUnico: igual(links), antes: ks };
@@ -209,9 +317,9 @@ function telaEditor(p, copia = false) {
   const marcar = (chave, rotulo, dica) => h('label', { class: 'opc' }, h('input', { type: 'checkbox', checked: e[chave], onchange: (x) => { e[chave] = x.target.checked; tocar(); } }), h('span', {}, rotulo, dica ? h('small', {}, dica) : null));
 
   // Sites
-  const sites = h('div', { class: 'sites' }, SITES.map((k) => h('label', { class: 'site' },
+  const sites_ = h('div', { class: 'sites' }, sites().map((k) => h('label', { class: 'site' },
     h('input', { type: 'checkbox', checked: e.marcados.includes(k), onchange: (x) => {
-      e.marcados = SITES.filter((s) => (s === k ? x.target.checked : e.marcados.includes(s)));
+      e.marcados = sites().filter((s) => (s === k ? x.target.checked : e.marcados.includes(s)));
       if (x.target.checked || !e.marcados.includes(visto)) visto = x.target.checked ? k : e.marcados[0];
       desenharImagens(); desenharLinks(); tocar();
     } }), bola(k), MARCAS[k].nome)));
@@ -262,7 +370,7 @@ function telaEditor(p, copia = false) {
   }
   const separar = (chave, lista, redes, rotulo) => h('label', { class: 'opc' }, h('input', { type: 'checkbox', checked: !e[chave], onchange: (x) => {
     e[chave] = !x.target.checked;
-    for (const k of SITES) if (x.target.checked) e[lista][k] ||= e[lista].todos ?? (lista === 'links' ? '/creditos' : '');
+    for (const k of sites()) if (x.target.checked) e[lista][k] ||= e[lista].todos ?? (lista === 'links' ? '/creditos' : '');
     redes(); tocar();
   } }), h('span', {}, rotulo));
 
@@ -306,7 +414,7 @@ function telaEditor(p, copia = false) {
     clearTimeout(espera);
     espera = setTimeout(() => {
       if (!previaPronta) return;
-      const k = visto ?? 'bo';
+      const k = visto ?? sites()[0];
       const site = { arte: (e.arteUnica ? e.artes.todos : e.artes[k]) || '', link: '/creditos' };
       const c = { ...campanha, id: 'previa00', sites: { [k]: site }, botao: campanha.botao || 'Texto do botão', titulo: campanha.titulo || (site.arte || campanha.corpo ? '' : 'Seu popup aparece aqui') };
       if (erros.fim || erros.inicio) c.contador = false;
@@ -342,7 +450,7 @@ function telaEditor(p, copia = false) {
     h('div', { class: 'cabeca' }, h('h1', {}, editando ? 'Editar popup' : 'Criar popup'), botao('Voltar para a lista', voltar, 'bt leve')),
     h('div', { class: 'editor' },
       h('form', { onsubmit: (x) => x.preventDefault() },
-        h('section', { class: 'secao' }, h('h2', {}, 'Em quais sites vai aparecer?'), campo('sites', null, sites),
+        h('section', { class: 'secao' }, h('h2', {}, 'Em quais sites vai aparecer?'), campo('sites', null, sites_),
           txt('nome', 'Nome do popup', 'Só para você achar na lista. Os jogadores não veem.', 60, 'input', 'Ex.: Natal R$ 10')),
         h('section', { class: 'secao' }, h('h2', {}, 'Imagem'), zonaImg, separar('arteUnica', 'artes', desenharImagens, 'Usar uma imagem diferente em cada site')),
         h('section', { class: 'secao' }, h('h2', {}, 'O que está escrito'),

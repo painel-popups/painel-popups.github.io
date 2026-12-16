@@ -70,7 +70,7 @@ test('publicações simultâneas no mesmo site não se atropelam', async () => {
 test('um site com problema não derruba a lista', async () => {
   const { g, s } = novo();
   const orig = g.versaoNoAr.bind(g);
-  g.versaoNoAr = (m) => (m === MARCAS.so ? Promise.reject(new Error('x')) : orig(m));
+  g.versaoNoAr = (m) => (m.container === MARCAS.so.container ? Promise.reject(new Error('x')) : orig(m));
   const r = await s.listar();
   assert.deepEqual(r.falhas.map((f) => f.marca), ['so']);
 });

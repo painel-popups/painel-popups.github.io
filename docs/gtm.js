@@ -48,6 +48,8 @@ export class Gtm {
     }
   }
 
+  async listarContas() { return (await this.#chamar('GET', 'accounts')).account ?? []; }
+  async listarConteineres(conta) { return (await this.#chamar('GET', `accounts/${conta}/containers`)).container ?? []; }
   versaoNoAr(m) { return this.#chamar('GET', `${caminho(m)}/versions:live`); }
   ultimaVersao(m) { return this.#chamar('GET', `${caminho(m)}/version_headers:latest`); }
   async listarRascunhos(m) { return (await this.#chamar('GET', `${caminho(m)}/workspaces`)).workspace ?? []; }
@@ -56,6 +58,9 @@ export class Gtm {
   criarTag(rascunho, tag) { return this.#chamar('POST', `${rascunho}/tags`, tag); }
   atualizarTag(rascunho, id, tag) { return this.#chamar('PUT', `${rascunho}/tags/${id}`, tag); }
   apagarTag(rascunho, id) { return this.#chamar('DELETE', `${rascunho}/tags/${id}`); }
+  criarVariavel(rascunho, v) { return this.#chamar('POST', `${rascunho}/variables`, v); }
+  atualizarVariavel(rascunho, id, v) { return this.#chamar('PUT', `${rascunho}/variables/${id}`, v); }
+  apagarVariavel(rascunho, id) { return this.#chamar('DELETE', `${rascunho}/variables/${id}`); }
   criarVersao(rascunho, name, notes) { return this.#chamar('POST', `${rascunho}:create_version`, { name, notes }); }
   publicarVersao(path) { return this.#chamar('POST', `${path}:publish`); }
   apagarVersao(path) { return this.#chamar('DELETE', path); }
