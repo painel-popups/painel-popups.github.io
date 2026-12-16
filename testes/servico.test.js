@@ -96,3 +96,10 @@ test('se alguém publica no meio do caminho, não desfaz o trabalho dela', async
   assert.equal((await g.versaoNoAr(MARCAS.bo)).name, 'outra');
   assert.deepEqual(await g.listarRascunhos(MARCAS.bo), []);
 });
+
+test('conta em que etapa a publicação está', async () => {
+  const { s } = novo(); const etapas = [];
+  s.aoAndar = (t) => etapas.push(t);
+  await s.publicar('bo', base());
+  assert.deepEqual(etapas, ['Lendo o que está no ar…', 'Abrindo um rascunho no Tag Manager…', 'Gravando…', 'Criando a versão…', 'Publicando…']);
+});

@@ -9,6 +9,8 @@ export const caminho = (m) => `accounts/${m.conta}/containers/${m.container}`;
 /** Cliente da API oficial do Tag Manager. `acesso.token` é o acesso da pessoa que entrou. */
 export class Gtm {
   #acesso; #usos = []; #vez = Promise.resolve();
+  /** Avisa quem está olhando quando a cota do Google obriga a esperar (texto para a pessoa). */
+  aoEsperar = null;
 
   constructor(acesso) { this.#acesso = acesso; }
 
@@ -18,7 +20,9 @@ export class Gtm {
       for (;;) {
         this.#usos = this.#usos.filter((t) => Date.now() - t < JANELA);
         if (this.#usos.length < MAXIMO) break;
-        await esperar(this.#usos[0] + JANELA - Date.now() + 50);
+        const ms = this.#usos[0] + JANELA - Date.now() + 50;
+        this.aoEsperar?.(`Esperando a vez no Google (${Math.ceil(ms / 1000)}s)…`);
+        await esperar(ms);
       }
       this.#usos.push(Date.now());
     });
@@ -37,7 +41,7 @@ export class Gtm {
       if (r.ok) return j;
       const msg = j.error?.message ?? `HTTP ${r.status}`;
       const cota = r.status === 429 || (r.status === 403 && /quota|rate limit/i.test(msg));
-      if (cota && tentativa < 4) { await esperar(20_000); continue; } // recusado antes de executar: repetir é seguro
+      if (cota && tentativa < 4) { this.aoEsperar?.('O Google pediu para esperar. Tentando de novo em 20s…'); await esperar(20_000); continue; } // recusado antes de executar: repetir é seguro
       const erro = cota ? new ErroPainel('O Google pediu para esperar. Tente de novo em 2 minutos.', { cota: true })
         : r.status === 401 ? new ErroPainel('Sua entrada venceu. Entre de novo.', { sessao: true })
           : r.status === 403 || r.status === 404

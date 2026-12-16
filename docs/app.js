@@ -10,7 +10,8 @@ import { ErroPainel } from './erro.js';
 
 const demo = !CONFIG.clienteGoogle;
 const google_ = demo ? null : new Google(CONFIG.clienteGoogle);
-const servico = new Servico(demo ? new GtmDemo({ atraso: 150 }) : new Gtm(google_));
+const gtm = demo ? new GtmDemo({ atraso: 150 }) : new Gtm(google_);
+const servico = new Servico(gtm);
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'); const caixa = $('#caixa');
@@ -250,9 +251,12 @@ async function executar(titulo, tarefas, fim) {
   const falhas = [];
   for (const [i, t] of tarefas.entries()) {
     const { li, p } = linhas[i];
-    li.className = 'indo'; p.textContent = 'Fazendo…';
-    try { await t.fazer(); li.className = 'ok'; p.textContent = 'Pronto'; }
+    li.className = 'indo'; p.textContent = 'Começando…';
+    const andar = (txt) => { p.textContent = txt; };
+    servico.aoAndar = andar; gtm.aoEsperar = andar;
+    try { await t.fazer(andar); li.className = 'ok'; p.textContent = 'Pronto'; }
     catch (e) { li.className = 'falhou'; p.textContent = explicar(e); falhas.push(t); }
+    finally { servico.aoAndar = null; gtm.aoEsperar = null; }
   }
   removeEventListener('beforeunload', segurar);
   if (falhas.length) {
@@ -437,7 +441,7 @@ function telaEditor(p, copia = false) {
       h('p', {}, `De ${porExtenso(e.inicio)} até ${porExtenso(e.fim)}.`),
       h('div', { class: 'pe' }, botao('Voltar e revisar', () => caixa.close(), 'bt leve'), botao('Publicar', () => {
         executar('Publicando', [
-          ...e.marcados.map((k) => ({ k, fazer: async () => { await esperarNoAr(dados.sites[k].arte); return servico.publicar(k, dados); } })),
+          ...e.marcados.map((k) => ({ k, fazer: async (andar) => { await esperarNoAr(dados.sites[k].arte, { aoAndar: andar }); return servico.publicar(k, dados); } })),
           ...tirar.map((k) => ({ k, fazer: () => servico.acao(k, e.id, 'excluir') }))], 'Publicado.');
       })));
   }

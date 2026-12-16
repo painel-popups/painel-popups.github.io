@@ -47,13 +47,14 @@ export async function enviarImagem(dataUrl, demo) {
  * 404 = o GitHub ainda está publicando: espera. Pedido recusado (bloqueio do navegador ou sem internet)
  * não melhora esperando: depois de poucas tentativas, para e diz o que houve.
  */
-export async function esperarNoAr(url, { pausa = 5000, tentativas = 40, recusasMax = 3 } = {}) {
+export async function esperarNoAr(url, { pausa = 5000, tentativas = 40, recusasMax = 3, aoAndar = null } = {}) {
   if (!locais.has(url) || url.startsWith('https://demonstracao.invalid/')) return;
   let recusas = 0, ultimo = null;
   for (let i = 0; i < tentativas; i++) {
     let r = null;
     try { r = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' }); } catch (e) { ultimo = e; }
     if (r?.ok) return;
+    aoAndar?.(`Esperando a imagem entrar no ar (${Math.round((i + 1) * pausa / 1000)}s)…`);
     if (r) { recusas = 0; ultimo = r.status; } else if (++recusas >= recusasMax) {
       console.error('Conferência da imagem recusada', url, ultimo);
       throw new ErroPainel(navigator.onLine === false

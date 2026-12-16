@@ -21,6 +21,8 @@ const tagHtml = (name, html, gatilho) => ({
 });
 
 export class Servico {
+  /** Avisa em que etapa está a alteração (texto para a pessoa). */
+  aoAndar = null;
   #gtm; #cache = new Map(); #filas = new Map(); #memoria; #descoberta = null; #conteineres = null;
   /** `memoria`: onde lembrar dos contêineres que não são casa (localStorage no navegador). */
   constructor(gtm, { memoria = globalThis.localStorage } = {}) { this.#gtm = gtm; this.#memoria = memoria; }
@@ -211,19 +213,24 @@ export class Servico {
 
   async #executar(marca, nome, editar) {
     const gtm = this.#gtm; const chave = caminho(marca);
+    this.aoAndar?.('Lendo o que está no ar…');
     const versao = await this.#noAr(marca, true);
     await this.#conferirUltima(marca, versao);
 
     let rascunho; let criada;
     try {
+      this.aoAndar?.('Abrindo um rascunho no Tag Manager…');
       rascunho = (await this.#abrirRascunho(marca)).path;
+      this.aoAndar?.('Gravando…');
       if (await editar(versao, rascunho) === false) { await gtm.apagarRascunho(rascunho); return { versao: versao.containerVersionId }; }
       // Outra pessoa pode ter publicado enquanto isso: publicar agora desfaria o que ela fez.
       await this.#conferirUltima(marca, versao);
+      this.aoAndar?.('Criando a versão…');
       const r = await gtm.criarVersao(rascunho, nome.slice(0, 120), 'Feito no Painel de Popups');
       criada = r.containerVersion?.path;
       if (r.compilerError || !criada) throw new ErroPainel('O Tag Manager encontrou um erro no conteúdo e nada foi publicado.');
       rascunho = null; // create_version já apaga o rascunho
+      this.aoAndar?.('Publicando…');
       await gtm.publicarVersao(criada);
       this.#cache.delete(chave);
       return { versao: r.containerVersion.containerVersionId };
