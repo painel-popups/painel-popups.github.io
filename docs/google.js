@@ -3,7 +3,8 @@ import { ErroPainel } from './erro.js';
 const ESCOPOS = ['readonly', 'edit.containers', 'edit.containerversions', 'delete.containers', 'publish']
   .map((s) => `https://www.googleapis.com/auth/tagmanager.${s}`);
 
-const GUARDADO = 'painel_acesso_google';
+// v2: desde que o painel pede também o e-mail (para os registros); força entrar de novo uma vez.
+const GUARDADO = 'painel_acesso_google_v2';
 
 /**
  * Entrada com a conta Google. O acesso dura 1 hora.
@@ -37,7 +38,7 @@ export class Google {
     await this.carregar();
     return new Promise((ok, no) => {
       google.accounts.oauth2.initTokenClient({
-        client_id: this.#cliente, scope: ESCOPOS.join(' '), prompt: '',
+        client_id: this.#cliente, scope: [...ESCOPOS, 'email'].join(' '), prompt: '',
         callback: (r) => {
           if (r.error) return no(new ErroPainel('O Google não liberou a entrada. Tente de novo.'));
           if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...ESCOPOS)) return no(new ErroPainel('Faltou marcar todas as permissões na janela do Google. Entre de novo e marque todas.'));

@@ -30,3 +30,7 @@ test('o painel pode enviar imagens pela API do GitHub', () => {
 test('a prévia mostra a imagem', () => {
   assert.ok(liberado('img-src', `${CONFIG.imagens.site}/x.jpg`) || fontes('img-src').includes('https:'));
 });
+test('o painel pode mandar os registros', () => {
+  if (!CONFIG.registro) return;
+  assert.ok(liberado('connect-src', CONFIG.registro), `Coloque ${CONFIG.registro} em connect-src no docs/index.html`);
+});

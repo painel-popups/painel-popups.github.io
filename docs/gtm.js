@@ -11,6 +11,8 @@ export class Gtm {
   #acesso; #usos = []; #vez = Promise.resolve();
   /** Avisa quem está olhando quando a cota do Google obriga a esperar (texto para a pessoa). */
   aoEsperar = null;
+  /** Cada chamada ao Google, para os registros: { metodo, rota, status, ms, erro }. */
+  aoChamar = null;
 
   constructor(acesso) { this.#acesso = acesso; }
 
@@ -32,14 +34,16 @@ export class Gtm {
   async #chamar(metodo, rota, corpo) {
     for (let tentativa = 1; ; tentativa++) {
       await this.#esperarCota();
+      const t0 = Date.now();
       const r = await fetch(`${BASE}/${rota}`, {
         method: metodo, signal: AbortSignal.timeout(60_000),
         headers: { authorization: `Bearer ${this.#acesso.token}`, ...(corpo ? { 'content-type': 'application/json' } : {}) },
         body: corpo ? JSON.stringify(corpo) : undefined })
-        .catch((e) => { throw new ErroPainel('O Google Tag Manager não respondeu. Confira a internet e tente de novo.', { detalhe: e.message }); });
+        .catch((e) => { this.aoChamar?.({ metodo, rota, status: 0, ms: Date.now() - t0, erro: e.message }); throw new ErroPainel('O Google Tag Manager não respondeu. Confira a internet e tente de novo.', { detalhe: e.message }); });
       const j = await r.json().catch(() => ({}));
+      const msg = r.ok ? '' : j.error?.message ?? `HTTP ${r.status}`;
+      this.aoChamar?.({ metodo, rota, status: r.status, ms: Date.now() - t0, erro: msg || undefined });
       if (r.ok) return j;
-      const msg = j.error?.message ?? `HTTP ${r.status}`;
       const cota = r.status === 429 || (r.status === 403 && /quota|rate limit/i.test(msg));
       if (cota && tentativa < 4) { this.aoEsperar?.('O Google pediu para esperar. Tentando de novo em 20s…'); await esperar(20_000); continue; } // recusado antes de executar: repetir é seguro
       const erro = cota ? new ErroPainel('O Google pediu para esperar. Tente de novo em 2 minutos.', { cota: true })

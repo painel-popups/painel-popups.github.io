@@ -7,11 +7,19 @@ import { GtmDemo } from './gtm-demo.js';
 import { Servico } from './servico.js';
 import { enviarImagem as subirImagem, esperarNoAr, verImagem, temChave, guardarChave } from './imagens.js';
 import { ErroPainel } from './erro.js';
+import { registrar, iniciarRegistro, enviarAgora } from './registro.js';
 
 const demo = !CONFIG.clienteGoogle;
 const google_ = demo ? null : new Google(CONFIG.clienteGoogle);
 const gtm = demo ? new GtmDemo({ atraso: 150 }) : new Gtm(google_);
 const servico = new Servico(gtm);
+// Registros: só fora da demonstração. O e-mail de quem fez vem do acesso Google, no servidor.
+if (!demo) {
+  iniciarRegistro(() => (google_.conectado ? google_.token : null));
+  gtm.aoChamar = ({ metodo, rota, status, ms, erro }) => registrar('gtm', { ok: status > 0 && status < 400, duracao_ms: ms, mensagem: `${metodo} ${rota}`, detalhe: erro, dados: { status } });
+}
+/** Erro para os registros: mensagem que a pessoa viu + detalhe técnico. */
+const comoErro = (e) => ({ ok: false, mensagem: e?.campos ? JSON.stringify(e.campos) : e?.message ?? String(e), detalhe: e?.detalhe ?? e?.stack });
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'); const caixa = $('#caixa');
@@ -61,7 +69,7 @@ let saindo = null; // função que pergunta antes de abandonar um formulário al
 
 function moldura(...conteudo) {
   app.replaceChildren(
-    h('header', { class: 'topo' }, h('strong', {}, 'Painel de Popups'), demo ? null : botao('Sair', async () => { if (saindo?.() && !await perguntarSaida()) return; google_.sair(); telaLogin(); }, '')),
+    h('header', { class: 'topo' }, h('strong', {}, 'Painel de Popups'), demo ? null : botao('Sair', async () => { if (saindo?.() && !await perguntarSaida()) return; registrar('saiu'); google_.sair(); telaLogin(); }, '')),
     demo ? h('div', { class: 'demo' }, 'Demonstração: pode testar à vontade, nada vai para os sites.') : '',
     h('main', {}, ...conteudo));
   scrollTo(0, 0);
@@ -72,7 +80,9 @@ function telaLogin(aviso = '') {
   const msg = h('p', { class: 'msg', role: 'alert' }, aviso);
   const b = botao('Entrar com o Google', async () => {
     msg.textContent = ''; b.disabled = true;
-    try { await google_.entrar(); telaLista(true); } catch (e) { msg.textContent = explicar(e); b.disabled = false; }
+    const t0 = Date.now();
+    try { await google_.entrar(); registrar('entrou', { ok: true, duracao_ms: Date.now() - t0 }); enviarAgora(); telaLista(true); }
+    catch (e) { registrar('entrou', { ...comoErro(e), duracao_ms: Date.now() - t0 }); msg.textContent = explicar(e); b.disabled = false; }
   });
   app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'bolas' }, sites().map((k) => bola(k))), h('h1', {}, 'Painel de Popups'),
     h('p', { class: 'dica' }, 'Use a conta Google que tem acesso ao Tag Manager dos sites. Na janela do Google, marque todas as permissões.'), b, msg));
@@ -90,7 +100,9 @@ async function telaCasas(completo = false) {
   moldura(h('div', { class: 'cabeca' }, h('h1', {}, 'Casas'),
     h('div', { class: 'bolas' }, botao('Procurar de novo', () => telaCasas(true), 'bt leve'), botao('Voltar para os popups', () => telaLista(), 'bt leve'))), corpo);
   let d;
-  try { d = await servico.descobrir({ completo }); } catch (e) { if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; } corpo.replaceChildren(h('p', { class: 'alerta' }, explicar(e))); return; }
+  const t0 = Date.now();
+  try { d = await servico.descobrir({ completo }); registrar('casas', { ok: !d.falhou, duracao_ms: Date.now() - t0, dados: { completo, casas: Object.keys(MARCAS), semAcesso: d.semAcesso, outros: d.outros.map((c) => c.publicId) } }); } catch (e) {
+    registrar('casas', comoErro(e)); if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; } corpo.replaceChildren(h('p', { class: 'alerta' }, explicar(e))); return; }
   const casa = ([k, m]) => h('li', {}, bola(k), h('div', {}, h('h2', {}, m.nome), h('p', { class: 'quando' }, `${m.gtm} · ${m.dominios.join(', ')}`)),
     h('div', { class: 'acoes' }, botao('Ajustar', () => telaCasa(conteinerDe(m), m), 'lk'), m.marcada && !CONHECIDAS[k] ? botao('Remover', () => confirmarRemocao(k), 'lk perigo') : null));
   const outro = (c) => h('li', {}, h('span', { class: 'bola vazia', 'aria-hidden': 'true' }, h('span', {}, '+')),
@@ -111,8 +123,8 @@ function confirmarRemocao(k) {
   abrirCaixa(h('h2', {}, `Remover ${m.nome} do painel?`), h('p', {}, 'A casa some do painel. Os popups que já estão no ar nela continuam até a data de fim, mas não dá mais para editar por aqui.'),
     h('div', { class: 'pe' }, botao('Cancelar', () => caixa.close(), 'bt leve'), botao('Remover', async (x) => {
       x.target.disabled = true;
-      try { if (!demo) await google_.garantir(); await servico.removerCasa(k); caixa.close(); avisar(`${m.nome} saiu do painel.`); telaCasas(); }
-      catch (e) { caixa.close(); avisar(explicar(e)); }
+      try { if (!demo) await google_.garantir(); await servico.removerCasa(k); registrar('casa_removida', { ok: true, casa: k }); caixa.close(); avisar(`${m.nome} saiu do painel.`); telaCasas(); }
+      catch (e) { registrar('casa_removida', { ...comoErro(e), casa: k }); caixa.close(); avisar(explicar(e)); }
     }, 'bt perigo')));
 }
 
@@ -153,8 +165,10 @@ async function telaCasa(c, atual = null) {
     try {
       if (!demo) await google_.garantir();
       await servico.salvarCasa(c, { ...v, dominios: v.dominios.split(/[\s,;]+/) });
+      registrar('casa_salva', { ok: true, casa: c.publicId, dados: { ...v } });
       avisar(`${v.nome} está no painel.`); telaCasas();
     } catch (e) {
+      registrar('casa_salva', { ...comoErro(e), casa: c.publicId });
       if (e.sessao) { telaLogin('Sua entrada venceu. Entre de novo.'); return; }
       for (const [k, m] of Object.entries(e.campos ?? {})) if (msgs[k]) { msgs[k].textContent = m; msgs[k].hidden = false; }
       geral.textContent = explicar(e); salvar.disabled = false; salvar.textContent = 'Tentar de novo';
@@ -198,8 +212,9 @@ async function telaLista(novo = false) {
   const corpo = h('div', {}, h('p', {}, 'Buscando os popups…'));
   moldura(h('div', { class: 'cabeca' }, h('h1', {}, 'Seus popups'),
     h('div', { class: 'bolas' }, botao('Casas', () => telaCasas(), 'bt leve'), botao('Atualizar lista', () => telaLista(true), 'bt leve'), botao('Criar popup', () => telaEditor()))), corpo);
-  let r;
+  let r; const t0 = Date.now();
   r = await servico.listar({ novo });
+  registrar('lista', { ok: !r.falhas.length, duracao_ms: Date.now() - t0, mensagem: r.falhas.map((f) => `${f.marca ?? ''}: ${f.mensagem}`).join(' | ') || undefined, dados: { popups: r.popups.length, semAcesso: r.semAcesso, casas: Object.keys(MARCAS) } });
   if (r.falhas.some((f) => f.sessao)) { telaLogin('Sua entrada venceu. Entre de novo.'); return; }
   popups = r.popups;
   corpo.replaceChildren(
@@ -233,7 +248,7 @@ function confirmarAcao(p, acao) {
   }[acao];
   abrirCaixa(h('h2', {}, t[0]), h('p', {}, h('b', {}, p.nome)), h('p', {}, t[1]),
     h('div', { class: 'pe' }, botao('Cancelar', () => caixa.close(), 'bt leve'),
-      botao(t[2], () => executar(t[2], Object.keys(p.sites).map((k) => ({ k, fazer: () => servico.acao(k, p.id, acao) })), t[3]), `bt ${acao === 'excluir' ? 'perigo' : ''}`)));
+      botao(t[2], () => executar(t[2], Object.keys(p.sites).map((k) => ({ k, popup: p.id, acao, fazer: () => servico.acao(k, p.id, acao) })), t[3]), `bt ${acao === 'excluir' ? 'perigo' : ''}`)));
 }
 
 // ---------------------------------------------------------------- execução site por site
@@ -248,17 +263,20 @@ async function executar(titulo, tarefas, fim) {
   abrirCaixa(h('h2', {}, titulo), dica, h('ul', { class: 'passos' }, linhas.map((l) => l.li)), pe);
   caixa.oncancel = (e) => e.preventDefault();
   addEventListener('beforeunload', segurar);
-  const falhas = [];
+  const falhas = []; const inicio = Date.now();
+  registrar('inicio', { mensagem: titulo, dados: { tarefas: tarefas.map(({ k, acao }) => `${acao ?? 'publicar'}:${k}`) }, popup: tarefas[0]?.popup });
   for (const [i, t] of tarefas.entries()) {
     const { li, p } = linhas[i];
     li.className = 'indo'; p.textContent = 'Começando…';
-    const andar = (txt) => { p.textContent = txt; };
+    const t0 = Date.now();
+    const andar = (txt) => { p.textContent = txt; registrar('etapa', { casa: t.k, popup: t.popup, mensagem: txt, duracao_ms: Date.now() - t0 }); };
     servico.aoAndar = andar; gtm.aoEsperar = andar;
-    try { await t.fazer(andar); li.className = 'ok'; p.textContent = 'Pronto'; }
-    catch (e) { li.className = 'falhou'; p.textContent = explicar(e); falhas.push(t); }
+    try { await t.fazer(andar); li.className = 'ok'; p.textContent = 'Pronto'; registrar('tarefa', { casa: t.k, popup: t.popup, ok: true, mensagem: `${t.acao ?? 'publicar'}`, duracao_ms: Date.now() - t0 }); }
+    catch (e) { li.className = 'falhou'; p.textContent = explicar(e); falhas.push(t); registrar('tarefa', { ...comoErro(e), casa: t.k, popup: t.popup, duracao_ms: Date.now() - t0, dados: { acao: t.acao ?? 'publicar', viu: p.textContent } }); }
     finally { servico.aoAndar = null; gtm.aoEsperar = null; }
   }
   removeEventListener('beforeunload', segurar);
+  registrar('fim', { ok: !falhas.length, mensagem: titulo, duracao_ms: Date.now() - inicio, popup: tarefas[0]?.popup, dados: { falhas: falhas.map((f) => f.k) } });
   if (falhas.length) {
     dica.textContent = falhas.length === tarefas.length ? 'Não deu certo. Nada mudou nos sites abaixo.' : 'Deu certo em parte dos sites. Tente de novo nos que faltaram.';
     pe.append(botao('Fechar', () => { caixa.close(); if (falhas.length < tarefas.length) telaLista(true); }, 'bt leve'), botao('Tentar de novo', () => executar(titulo, falhas, fim)));
@@ -305,6 +323,7 @@ async function prepararImagem(arq) {
 
 function telaEditor(p, copia = false) {
   const e = estadoInicial(p, copia); const editando = !!p && !copia;
+  registrar('editor', { popup: e.id, mensagem: editando ? 'editar' : copia ? 'usar de novo' : 'criar' });
   let mudou = false; let enviando = 0; let tentou = false; let visto = e.marcados[0];
   const caixas = new Map(); // campo → elemento que recebe a mensagem de erro
 
@@ -341,7 +360,9 @@ function telaEditor(p, copia = false) {
       if (!arq) return;
       if (!demo && !temChave() && !await pedirChave()) { pintar(); return; }
       enviando++; pintar('Enviando a imagem…'); redesenhar();
-      try { e.artes[k] = await subirImagem(await prepararImagem(arq), demo); mudou = true; } catch (x) { avisar(explicar(x)); }
+      const t0 = Date.now();
+      try { e.artes[k] = await subirImagem(await prepararImagem(arq), demo); mudou = true; registrar('imagem', { ok: true, popup: e.id, duracao_ms: Date.now() - t0, dados: { bytes: arq.size, tipo: arq.type, url: e.artes[k] } }); }
+      catch (x) { registrar('imagem', { ...comoErro(x), popup: e.id, duracao_ms: Date.now() - t0, dados: { bytes: arq.size, tipo: arq.type } }); avisar(explicar(x)); }
       enviando--; desenharImagens(); redesenhar();
     }
     for (const ev of ['dragover', 'dragleave', 'drop']) z.addEventListener(ev, (x) => { x.preventDefault(); z.classList.toggle('sobre', ev === 'dragover'); if (ev === 'drop') receber(x.dataTransfer.files[0]); });
@@ -431,6 +452,7 @@ function telaEditor(p, copia = false) {
     const dados = montar(e); const { erros } = validar(dados); const n = Object.keys(erros).length;
     mostrarErros(erros);
     resumoErro.textContent = n ? (n === 1 ? 'Falta acertar 1 campo.' : `Falta acertar ${n} campos.`) : '';
+    if (n) registrar('campos', { ok: false, popup: e.id, mensagem: JSON.stringify(erros) });
     if (n) { const r = $('.ruim', app); r?.scrollIntoView({ block: 'center', behavior: 'smooth' }); r?.querySelector('input,textarea,select')?.focus({ preventScroll: true }); return; }
     const tirar = e.antes.filter((k) => !e.marcados.includes(k));
     const nomes = (l) => new Intl.ListFormat('pt-BR').format(l.map((k) => MARCAS[k].nome));
@@ -441,8 +463,8 @@ function telaEditor(p, copia = false) {
       h('p', {}, `De ${porExtenso(e.inicio)} até ${porExtenso(e.fim)}.`),
       h('div', { class: 'pe' }, botao('Voltar e revisar', () => caixa.close(), 'bt leve'), botao('Publicar', () => {
         executar('Publicando', [
-          ...e.marcados.map((k) => ({ k, fazer: async (andar) => { await esperarNoAr(dados.sites[k].arte, { aoAndar: andar }); return servico.publicar(k, dados); } })),
-          ...tirar.map((k) => ({ k, fazer: () => servico.acao(k, e.id, 'excluir') }))], 'Publicado.');
+          ...e.marcados.map((k) => ({ k, popup: e.id, acao: 'publicar', fazer: async (andar) => { await esperarNoAr(dados.sites[k].arte, { aoAndar: andar }); return servico.publicar(k, dados); } })),
+          ...tirar.map((k) => ({ k, popup: e.id, acao: 'excluir', fazer: () => servico.acao(k, e.id, 'excluir') }))], 'Publicado.');
       })));
   }
 
@@ -501,7 +523,7 @@ function pedirChave() {
       h('div', { class: 'campo' }, h('label', { for: 'chave' }, 'Chave das imagens'), campo), msg,
       h('div', { class: 'pe' }, botao('Cancelar', () => fim(false), 'bt leve'), botao('Salvar chave', async (x) => {
         x.target.disabled = true; msg.textContent = '';
-        try { if (!campo.value.trim()) throw new ErroPainel('Cole a chave no campo acima antes de salvar.'); await guardarChave(campo.value.trim()); fim(true); } catch (e) { msg.textContent = explicar(e); x.target.disabled = false; }
+        try { if (!campo.value.trim()) throw new ErroPainel('Cole a chave no campo acima antes de salvar.'); await guardarChave(campo.value.trim()); registrar('chave_imagens', { ok: true }); fim(true); } catch (e) { registrar('chave_imagens', comoErro(e)); msg.textContent = explicar(e); x.target.disabled = false; }
       })));
     caixa.oncancel = () => ok(false);
   });
@@ -509,6 +531,7 @@ function pedirChave() {
 
 // O GitHub Pages não deixa proibir que outro site embuta o painel; então ele se recusa a abrir embutido.
 if (window.top === window.self) {
+  registrar('pagina', { dados: { conectado: !demo && google_.conectado, endereco: location.pathname } });
   if (demo) telaLista(true);
   // Recarregou com acesso ainda válido: entra direto. A biblioteca já carrega para renovar o acesso sem bloqueio.
   else if (google_.conectado) { google_.carregar().catch(() => {}); telaLista(true); }
