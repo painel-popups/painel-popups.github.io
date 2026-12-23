@@ -480,7 +480,9 @@ function telaEditor(p, copia = false) {
     espera = setTimeout(() => {
       if (!previaPronta) return;
       const k = visto ?? sites()[0];
-      const site = { arte: (e.arteUnica ? e.artes.todos : e.artes[k]) || '', link: '/creditos' };
+      // O link de verdade, já com o endereço do site, para quem passa o mouse conferir. Na prévia o clique não sai do lugar.
+      const link = (!erros[`link.${k}`] && campanha.sites[k]?.link) || '#';
+      const site = { arte: (e.arteUnica ? e.artes.todos : e.artes[k]) || '', link: link.startsWith('/') ? `https://${MARCAS[k].dominios[0]}${link}` : link };
       const c = { ...campanha, id: 'previa00', sites: { [k]: site }, botao: campanha.botao || 'Texto do botão', titulo: campanha.titulo || (site.arte || campanha.corpo ? '' : 'Seu popup aparece aqui') };
       if (erros.fim || erros.inicio) c.contador = false;
       quadro.contentWindow.postMessage(gerarJs(c, k, { previa: true, arte: verImagem(site.arte) }), '*');
