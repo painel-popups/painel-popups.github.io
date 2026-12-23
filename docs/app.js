@@ -1,5 +1,5 @@
 import { MARCAS, CONHECIDAS, CORES_CASA } from './marcas.js';
-import { validar, gerarJs, instante, FREQUENCIAS, CORES_BOTAO } from './gerador.js';
+import { validar, gerarJs, instante, linkDoSorteio, sorteioDoLink, FREQUENCIAS, CORES_BOTAO } from './gerador.js';
 import { CONFIG } from './config.js';
 import { Google } from './google.js';
 import { Gtm } from './gtm.js';
@@ -403,15 +403,32 @@ function telaEditor(p, copia = false) {
   const zonaLink = h('div');
   function escolherLink(k) {
     e.links[k] ??= '/creditos';
-    const outro = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://', 'aria-label': 'Endereço do link', value: e.links[k] === '/creditos' ? '' : e.links[k], hidden: e.links[k] === '/creditos', oninput: (x) => { e.links[k] = x.target.value; tocar(); } });
-    const sel = h('select', { 'aria-label': k === 'todos' ? 'Para onde o botão leva' : `Para onde o botão leva no ${MARCAS[k].nome}`, onchange: () => { const dep = sel.value === 'dep'; outro.hidden = dep; e.links[k] = dep ? '/creditos' : outro.value; if (!dep) outro.focus(); tocar(); } },
-      h('option', { value: 'dep' }, 'Tela de depósito do site'), h('option', { value: 'outro' }, 'Outro endereço (WhatsApp, página…)'));
-    sel.value = e.links[k] === '/creditos' ? 'dep' : 'outro';
-    outro.style.marginTop = '8px';
-    return h('div', {}, sel, outro);
+    const tipo = () => (e.links[k] === '/creditos' ? 'dep' : sorteioDoLink(e.links[k]) !== null ? 'sorteio' : 'outro');
+    const outro = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://', 'aria-label': 'Endereço do link', value: tipo() === 'outro' ? e.links[k] : '', oninput: (x) => { e.links[k] = x.target.value; tocar(); } });
+    const numero = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'Ex.: 167721', 'aria-label': k === 'todos' ? 'Número do sorteio' : `Número do sorteio no ${MARCAS[k].nome}`, value: sorteioDoLink(e.links[k]) ?? '', oninput: (x) => { e.links[k] = linkDoSorteio(x.target.value); tocar(); } });
+    const zonaNumero = h('div', {}, numero, h('p', { class: 'dica' }, 'É o número que aparece no calendário de partidas do site, como “Sorteio #167721”. O mesmo sorteio tem um número diferente em cada site.'));
+    const mostrar = () => { outro.hidden = tipo() !== 'outro'; zonaNumero.hidden = tipo() !== 'sorteio'; };
+    const sel = h('select', { 'aria-label': k === 'todos' ? 'Para onde o botão leva' : `Para onde o botão leva no ${MARCAS[k].nome}`, onchange: () => {
+      const t = sel.value;
+      e.links[k] = t === 'dep' ? '/creditos' : t === 'sorteio' ? linkDoSorteio(numero.value) : outro.value;
+      if (t === 'sorteio' && e.linkUnico && e.marcados.length > 1) { desenharLinks(); $('input', zonaLink)?.focus(); tocar(); return; }
+      mostrar(); if (t === 'outro') outro.focus(); if (t === 'sorteio') numero.focus(); tocar();
+    } },
+      h('option', { value: 'dep' }, 'Tela de depósito do site'), h('option', { value: 'sorteio' }, 'Cartelas de um sorteio'), h('option', { value: 'outro' }, 'Outro endereço (WhatsApp, página…)'));
+    sel.value = tipo();
+    outro.style.marginTop = numero.style.marginTop = '8px';
+    mostrar();
+    return h('div', {}, sel, outro, zonaNumero);
   }
   function desenharLinks() {
     limparErros('link');
+    // O número do sorteio muda de site para site: com mais de um site, cada um tem o seu campo.
+    if (e.linkUnico && e.marcados.length > 1 && sorteioDoLink(e.links.todos) !== null) {
+      e.linkUnico = false;
+      e.marcados.forEach((k, i) => { e.links[k] = i ? linkDoSorteio('') : e.links.todos; });
+      e.links.todos = '/creditos'; // se a pessoa juntar os links de novo, volta ao depósito sem perder os números de cada site
+    }
+    const chave = $('input', separarLink); if (chave) chave.checked = !e.linkUnico;
     zonaLink.replaceChildren(...(e.linkUnico || !e.marcados.length ? [campo('link', null, escolherLink('todos'))] : porSite('link', escolherLink)));
   }
   const separar = (chave, lista, redes, rotulo) => h('label', { class: 'opc' }, h('input', { type: 'checkbox', checked: !e[chave], onchange: (x) => {
@@ -419,6 +436,8 @@ function telaEditor(p, copia = false) {
     for (const k of sites()) if (x.target.checked) e[lista][k] ||= e[lista].todos ?? (lista === 'links' ? '/creditos' : '');
     redes(); tocar();
   } }), h('span', {}, rotulo));
+
+  const separarLink = separar('linkUnico', 'links', desenharLinks, 'Usar um link diferente em cada site');
 
   // Datas
   const periodo = h('p', { class: 'periodo', role: 'status' });
@@ -507,7 +526,7 @@ function telaEditor(p, copia = false) {
           txt('corpo', 'Texto', 'Para deixar em negrito, coloque entre asteriscos: *R$ 10*', 600, 'textarea'),
           txt('botao', 'Texto do botão', null, 40, 'input', 'Ex.: Depositar agora'),
           campo('cor', 'Cor do botão', h('div', { class: 'cores' }, Object.entries(CORES_BOTAO).map(([k, [a, b]]) => h('label', { style: `background:linear-gradient(${a},${b})`, title: k }, h('input', { type: 'radio', name: 'cor', 'aria-label': k, checked: e.cor === k, onchange: () => { e.cor = k; tocar(); } })))))),
-        h('section', { class: 'secao' }, h('h2', {}, 'Para onde o botão leva?'), zonaLink, separar('linkUnico', 'links', desenharLinks, 'Usar um link diferente em cada site')),
+        h('section', { class: 'secao' }, h('h2', {}, 'Para onde o botão leva?'), zonaLink, separarLink),
         h('section', { class: 'secao' }, h('h2', {}, 'Quando aparece?'), datas,
           h('div', { class: 'atalhos' },
             atalho('Só hoje', () => `${diaLocal()}T00:00`, () => `${diaLocal()}T23:59`),

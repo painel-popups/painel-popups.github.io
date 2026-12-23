@@ -25,7 +25,14 @@ export function normalizarLink(v) {
   return /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]|$)/i.test(s) ? `https://${s}` : s;
 }
 
+/** Link direto para as cartelas de um sorteio: o jogo abre o calendário (go=calendar) e a tag do popup abre o sorteio. */
+const LINK_SORTEIO = '/modalidade/bingo?go=calendar&sorteio=';
+export const linkDoSorteio = (numero) => LINK_SORTEIO + String(numero ?? '').replace(/\D/g, '').slice(0, 12);
+/** Número do sorteio ('' se ainda não foi escrito); null se o link não é de sorteio. */
+export const sorteioDoLink = (link) => (String(link ?? '').startsWith(LINK_SORTEIO) ? link.slice(LINK_SORTEIO.length) : null);
+
 function problemaNoLink(link, marca) {
+  if (sorteioDoLink(link) !== null && !/^[1-9]\d*$/.test(sorteioDoLink(link))) return 'Escreva o número do sorteio, por exemplo 167721.';
   if (!link) return 'Escolha para onde o botão leva.';
   if (/\s/.test(link)) return 'O link não pode ter espaços.';
   if (/^\/(?![/\\])/.test(link)) return null; // caminho no próprio site
@@ -82,6 +89,9 @@ export function validar(bruto, { previa = false } = {}) {
   else if (!previa && instante(c.fim) <= Date.now()) erros.fim = 'Essa data já passou. O popup não apareceria para ninguém.';
   for (const [k, s] of Object.entries(sites)) {
     const l = problemaNoLink(s.link, k); if (l) erros[`link.${k}`] = l;
+    const n = sorteioDoLink(s.link);
+    if (n && Object.entries(sites).some(([o, x]) => o !== k && sorteioDoLink(x.link) === n))
+      erros[`link.${k}`] = 'O mesmo sorteio tem um número diferente em cada site. Confira o número no calendário deste site.';
     const a = problemaNaImagem(s.arte); if (a) erros[`arte.${k}`] = a;
     if (!s.arte && !c.titulo && !c.corpo) erros[`arte.${k}`] = 'Envie uma imagem ou escreva um título.';
   }
@@ -130,7 +140,43 @@ function popup(P) {
     return true;
   }
 
+  // Chegou pelo link de um sorteio: abre a escolha de cartelas dele no calendário do jogo.
+  // Só abre a janela; quem escolhe a quantidade e confirma é o jogador.
+  function abrirSorteio(numero) {
+    var tentativas = 0, mostrou = false;
+    var relogio = setInterval(function () {
+      if (++tentativas > 60) { clearInterval(relogio); return; }
+      try {
+        var jogo = document.getElementById('iframeGame').contentWindow;
+        var ps = jogo.document.querySelectorAll('p'), carrinho = null;
+        for (var i = 0; i < ps.length && !carrinho; i++) {
+          var fim = /#(\d+)\s*$/.exec(ps[i].textContent);
+          if (!fim || fim[1] !== numero) continue;
+          for (var pai = ps[i].parentElement; pai && !carrinho; pai = pai.parentElement) carrinho = pai.querySelector('[class*="buy_button"]');
+        }
+        if (!carrinho) return;
+        if (!mostrou) { mostrou = true; carrinho.scrollIntoView({ block: 'center' }); return; }
+        // Sem o saldo carregado, a janela do jogo não deixa mudar a quantidade.
+        var pedidos = jogo.performance.getEntriesByType('resource'), saldo = false;
+        for (var j = 0; j < pedidos.length; j++) if (/wallet\/saldo/.test(pedidos[j].name) && pedidos[j].responseEnd > 0) saldo = true;
+        if (!saldo) return;
+        clearInterval(relogio);
+        carrinho.click();
+      } catch (e) {}
+    }, 500);
+  }
+
   if (!previa) {
+    // Quem veio escolher cartela não leva outro popup por cima.
+    if (window.__pnlSorteio) return;
+    var pedido = /^\/modalidade\/bingo\/?$/.test(location.pathname) && /[?&]sorteio=(\d+)/.exec(location.search);
+    if (pedido) {
+      window.__pnlSorteio = pedido[1];
+      // Tira o número do endereço para não abrir de novo se a pessoa recarregar. O go=calendar fica: o jogo lê.
+      try { history.replaceState(history.state, '', location.pathname + location.search.replace(/([?&])sorteio=\d+&?/, '$1').replace(/[?&]$/, '') + location.hash); } catch (e) {}
+      abrirSorteio(pedido[1]);
+      return;
+    }
     if (!podeAbrir()) return;
     if (window['__' + CHAVE]) return;
     window['__' + CHAVE] = true;

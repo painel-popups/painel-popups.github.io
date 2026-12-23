@@ -12,6 +12,9 @@ o endereço com as imagens nem com outros sites da conta pessoal. **Não publiqu
 
 - A pessoa entra com a **conta Google dela**. Quem decide se ela pode publicar é o Google Tag Manager.
 - O popup é gravado direto no GTM, pela API oficial, na tag `PAINEL - <nome> [id]`. A configuração fica dentro da tag.
+- O botão pode levar direto às cartelas de um sorteio (`/modalidade/bingo?go=calendar&sorteio=NÚMERO`). O jogo abre o
+  calendário e a própria tag do popup abre a janela daquele sorteio; a compra continua sendo confirmada pelo jogador.
+  O número é diferente em cada site. Se o sorteio já fechou, a pessoa fica no calendário.
 - Se o painel sair do ar, os popups publicados continuam funcionando.
 - Cada publicação usa um rascunho próprio e não leva junto o que outra pessoa deixou pela metade.
 - As tags que não foram criadas pelo painel não são tocadas.
